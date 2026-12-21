@@ -107,6 +107,15 @@
   let chaseActive = false;
   let origin = { left: 0, top: 0 }, focused = false, pressing = false;
   let aim = { held: null, responses: new Map() }, aimedAt = null;
+  // A stationary pointer must not keep nearby links displaced and lit.
+  let idleTimer;
+  function releasePointer() {
+    if (!pointer) return;
+    clearTimeout(idleTimer);
+    pointer = aimedAt = null;
+    aim = { held: null, responses: new Map() };
+    if (!pressing) animate();
+  }
   function clearMotion() {
     cancelAnimationFrame(animation);
     animation = 0;
@@ -127,8 +136,8 @@
     lastTime = 0;
   }
   function measureBodies() {
+    releasePointer();
     clearMotion();
-    aim = { held: null, responses: new Map() }; aimedAt = null;
     list.classList.toggle('has-proximity', playful.matches);
     const box = list.getBoundingClientRect();
     origin = { left: box.left, top: box.top };
@@ -178,7 +187,7 @@
   }
   function tick(time) {
     animation = 0;
-    if (!playful.matches || focused || pressing) return;
+    if (!playful.matches || pressing) return;
     const dt = Math.min(40, lastTime ? time - lastTime : 16);
     lastTime = time;
     const alpha = 1 - Math.exp(-dt / 95);
@@ -186,7 +195,7 @@
     impacts.forEach(impact => { impact.seen = false; });
     // One shared interpolation keeps every collision constraint intact, while
     // this smaller home step gives non-active tiles an independent slow return.
-    const homeStep = (1 - Math.exp(-dt / 850)) / alpha;
+    const homeStep = (1 - Math.exp(-dt / (pointer ? 850 : 450))) / alpha;
     const p = !chaseActive && pointer && { x: pointer.x - origin.left, y: pointer.y - origin.top };
     const hovered = p && aim.held;
     const targets = bodies.map(b => {
@@ -204,7 +213,9 @@
         border: 0, contacts: [], force: b.drive };
     });
     const rows = [];
-    targets.forEach(t => {
+    // At rest, return directly to the measured layout without creating
+    // fresh collisions from rounding at the edges of tightly packed rows.
+    if (p) targets.forEach(t => {
       let row = rows.find(r => Math.abs(r[0].b.top - t.b.top) < 3);
       if (!row) rows.push(row = []);
       row.push(t);
@@ -264,7 +275,7 @@
         const side = ['left', 'right', 'top', 'bottom'][edges.indexOf(Math.min(...edges))];
         t.contacts.push({ side, center: side === 'left' || side === 'right' ? py : px, length: 20 });
       }
-      t.border = Math.max(Math.min(1, displaced / 1.5), t.contacts.length ? 1 : 0);
+      t.border = p ? Math.max(Math.min(1, displaced / 1.5), t.contacts.length ? 1 : 0) : 0;
       b.outline += (t.border - b.outline) * alpha;
       const contact = t.contacts.length ? 1 : 0;
       b.contact += (contact - b.contact) * alpha;
@@ -289,42 +300,39 @@
     });
     impacts.forEach(impact => { if (!impact.seen) impact.touching = false; });
     if (moving) animation = requestAnimationFrame(tick);
+    else if (!p) clearMotion();
   }
   function animate() { if (!animation) { lastTime = 0; animation = requestAnimationFrame(tick); } }
   window.addEventListener('pointermove', event => {
     if (!playful.matches || focused || chaseActive || event.pointerType === 'touch') return;
     const p = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     const near = p.x >= origin.left - 100 && p.x <= origin.left + list.clientWidth + 100 && p.y >= origin.top - 100 && p.y <= origin.top + list.clientHeight + 100;
-    const displaced = bodies.some(b => Math.abs(b.x) + Math.abs(b.y) > .05);
-    if (!near && !pointer && !animation && !displaced) return;
-    if (near && (!pointer || !aimedAt || Math.hypot(p.x - aimedAt.x, p.y - aimedAt.y) >= 6)) chooseAim(p);
-    if (!near) { aim = { held: null, responses: new Map() }; aimedAt = null; }
-    pointer = near ? p : null;
+    if (!near) { releasePointer(); return; }
+    if (!aimedAt || Math.hypot(p.x - aimedAt.x, p.y - aimedAt.y) >= 6) chooseAim(p);
+    pointer = p;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(releasePointer, 900);
     animate();
   }, { passive: true });
   section.addEventListener('pointerdown', event => { if (event.target.closest('.hero-affiliation')) { pressing = true; pauseMotion(); } }, { capture: true });
-  section.addEventListener('focusin', event => { focused = event.target.matches(':focus-visible'); if (focused) { pointer = null; pauseMotion(); } else animate(); });
+  section.addEventListener('focusin', event => { focused = event.target.matches(':focus-visible'); if (focused) releasePointer(); });
   window.addEventListener('pointerup', () => { pressing = false; animate(); }, { passive: true });
-  window.addEventListener('pointercancel', () => { pressing = false; animate(); }, { passive: true });
+  window.addEventListener('pointercancel', () => { pressing = false; releasePointer(); animate(); }, { passive: true });
   section.addEventListener('focusout', () => { focused = false; animate(); });
-  window.addEventListener('blur', () => { pressing = false; pointer = null; animate(); });
-  document.documentElement.addEventListener('pointerleave', () => { pointer = null; animate(); });
+  window.addEventListener('blur', () => { pressing = false; releasePointer(); animate(); });
+  document.documentElement.addEventListener('pointerleave', releasePointer);
   window.addEventListener('scroll', () => {
     const r = list.getBoundingClientRect();
-    const dx = r.left - origin.left, dy = r.top - origin.top;
-    // Preserve the logical contact while the viewport moves. Fresh pointer
-    // input will pick up from the entry's new on-screen position.
-    const shift = point => point && ({ ...point, x: point.x + dx, y: point.y + dy });
-    pointer = shift(pointer); aimedAt = shift(aimedAt);
-    aim.responses.forEach(response => { response.directionAt = shift(response.directionAt); });
+    // A scroll changes which links are near the cursor. Wait for fresh input.
+    releasePointer();
     origin = { left: r.left, top: r.top };
   }, { passive: true });
   window.addEventListener('hero-chase-state', event => {
     const active = !!event.detail?.active;
     if (active === chaseActive) return;
     // Ignore chase input, but let displaced entries and their lights settle.
-    chaseActive = active; pointer = null; pressing = false;
-    aim = { held: null, responses: new Map() }; aimedAt = null;
+    chaseActive = active; pressing = false;
+    releasePointer();
     animate();
   });
   playful.addEventListener('change', schedule);
