@@ -19,3 +19,9 @@ Dark-surface Asfour treatment matched to the user's official-site phone screensh
 
 University of Windsor: official header logo https://www.uwindsor.ca/sites/all/themes/uwindsor_bootstrap/images/uwindsor_logo.svg ; viewBox narrowed to the full-colour shield symbol for the compact affiliation slot.
 UDST: official compact logo https://www.udst.edu.qa/themes/custom/cnaq/logo-sm.svg ; original #0055B8 symbol, with a fine light drop-shadow edge for dark-background contrast. Full institution name: University of Doha for Science and Technology.
+
+HyperCycle — official header logo (symbol displayed from its original wordmark)
+https://www.hypercycle.ai/
+https://static.wixstatic.com/media/df9bf0_e44ae642f8ee48cfb64a193dbcda2034~mv2.png/v1/fill/w_466,h_110,al_c,q_85,usm_0.66_1.00_0.01,enc_avif,quality_auto/df9bf0_e44ae642f8ee48cfb64a193dbcda2034~mv2.png
+Location — Abu Dhabi, United Arab Emirates
+https://www.khaleejtimes.com/kt-network/hypercycle-international-relocates-headquarters-to-abu-dhabi
